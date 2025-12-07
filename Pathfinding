@@ -1,1 +1,200 @@
-#maze generator
+import pygame
+import random
+import sys
+from collections import deque
+
+# -----------------------------
+# CONFIG
+# -----------------------------
+CELL = 10                 # pixel size per grid square
+MAZE_W = 71               # must be *odd*
+MAZE_H = 41               # must be *odd*
+FPS = 120
+
+WHITE = (255, 255, 255)
+BLACK = (0, 0, 0)
+RED   = (255, 50, 50)
+GREEN = (50, 255, 50)
+BLUE  = (50, 50, 255)
+YELLOW = (255, 255, 0)
+
+SCREEN_W = MAZE_W * CELL
+SCREEN_H = MAZE_H * CELL
+
+
+# -----------------------------
+# Maze generation using actual walls
+# -----------------------------
+def generate_maze():
+    # Maze grid:
+    # 1 = wall
+    # 0 = passage
+    maze = [[1 for _ in range(MAZE_W)] for _ in range(MAZE_H)]
+
+    def neighbors(x, y):
+        directions = [
+            (x + 2, y),
+            (x - 2, y),
+            (x, y + 2),
+            (x, y - 2)
+        ]
+        return [(nx, ny) for nx, ny in directions
+                if 1 <= nx < MAZE_W - 1 and 1 <= ny < MAZE_H - 1]
+
+    stack = []
+    start = (1, 1)
+    maze[1][1] = 0
+    stack.append(start)
+
+    while stack:
+        x, y = stack[-1]
+
+        # Find unvisited neighbors (cells two steps away)
+        unvisited = [(nx, ny) for (nx, ny) in neighbors(x, y)
+                     if maze[ny][nx] == 1]
+
+        if unvisited:
+            nx, ny = random.choice(unvisited)
+
+            # Remove wall between current and new
+            wall_x = (x + nx) // 2
+            wall_y = (y + ny) // 2
+            maze[wall_y][wall_x] = 0
+            maze[ny][nx] = 0
+
+            stack.append((nx, ny))
+
+            yield maze, (nx, ny)
+        else:
+            stack.pop()
+
+    # Add entrance and exit
+    maze[1][0] = 0
+    maze[MAZE_H - 2][MAZE_W - 1] = 0
+
+    yield maze, None
+
+#-----------------------------
+# Solvers
+#----------------------------
+def solveBFS(maze):
+    start = (0, 1)
+    end = (MAZE_W - 1, MAZE_H - 2)
+
+    queue = deque([start])
+    visited = {start: None}
+
+    while queue:
+        x, y = queue.popleft()
+
+        if (x, y) == end:
+            break
+
+        for nx, ny in [(x+1,y),(x-1,y),(x,y+1),(x,y-1)]:
+            if 0 <= nx < MAZE_W and 0 <= ny < MAZE_H:
+                if maze[ny][nx] == 0 and (nx, ny) not in visited:
+                    visited[(nx, ny)] = (x, y)
+                    queue.append((nx, ny))
+                    yield (nx, ny), None  # animate solver
+
+    # Build path
+    path = []
+    cur = end
+    while cur:
+        path.append(cur)
+        cur = visited[cur] if cur in visited else None
+
+    path.reverse()
+
+    for step in path:
+        yield None, step  # animate final path
+
+
+
+# -----------------------------
+# Drawing
+# -----------------------------
+def draw(screen, maze, current, solver_cell, final_path):
+    screen.fill(BLACK)
+    for y in range(MAZE_H):
+        for x in range(MAZE_W):
+            if maze[y][x] == 1:
+                pygame.draw.rect(screen, WHITE, (x * CELL, y * CELL, CELL, CELL))
+
+    if current:
+        cx, cy = current
+        pygame.draw.rect(screen, RED, (cx * CELL, cy * CELL, CELL, CELL))
+
+    # Solver current cell (yellow)
+    if solver_cell:
+        sx, sy = solver_cell
+        pygame.draw.rect(screen, YELLOW, (sx*CELL, sy*CELL, CELL, CELL))
+
+    # Final path (green)
+    if final_path:
+        px, py = final_path
+        pygame.draw.rect(screen, GREEN, (px*CELL, py*CELL, CELL, CELL))
+
+    # Start (blue)
+    pygame.draw.rect(screen, BLUE, (0, CELL, CELL, CELL))
+
+    # End (green)
+    pygame.draw.rect(screen, GREEN, ((MAZE_W-1)*CELL, (MAZE_H-2)*CELL, CELL, CELL))
+
+
+# -----------------------------
+# Main
+# -----------------------------
+def main():
+    pygame.init()
+    screen = pygame.display.set_mode((SCREEN_W, SCREEN_H))
+    pygame.display.set_caption("Pygame Maze Generator")
+    clock = pygame.time.Clock()
+
+    gen = generate_maze()
+
+    solving = False
+    solver = None
+
+    running = True
+    maze = None
+
+    solver_cell = None
+    final_path = None
+    gen_cell = None
+
+    while running:
+        clock.tick(FPS)
+
+        for event in pygame.event.get():
+            if event.type == pygame.QUIT:
+                running = False
+
+        if not solving:
+            # Run maze generation
+            try:
+                maze, gen_cell = next(gen)
+            except StopIteration:
+                solving = True
+                solver = solveBFS(maze)
+                gen_cell = None
+                solver_cell = None
+                final_path = None
+        else:
+            # Run solver
+            try:
+                solver_cell, final_path = next(solver)
+            except StopIteration:
+                solver_cell = None
+                final_path = None
+
+        draw(screen, maze, gen_cell, solver_cell, final_path)
+        pygame.display.flip()
+
+
+    pygame.quit()
+    sys.exit()
+
+
+if __name__ == "__main__":
+    main()
